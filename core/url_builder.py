@@ -156,6 +156,11 @@ def build_url(
     return BASE_HOST + path
 
 
+def build_ladder_url(**kwargs: Any) -> str:
+    kwargs["mode"] = "ladder"
+    return build_url(**kwargs)
+
+
 def build_model_url(**kwargs: Any) -> str:
     kwargs["mode"] = "model"
     return build_url(**kwargs)
