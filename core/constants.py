@@ -2,9 +2,6 @@ from __future__ import annotations
 
 BASE_HOST = "https://www.universalmotorsltd.com"
 
-# ---------------------------------------------------------------------------
-# Languages — Report 1, page 5
-# ---------------------------------------------------------------------------
 LANGUAGES = [
     {"code": "en", "label": "English",    "folder": "",    "priority": 1},
     {"code": "fr", "label": "French",     "folder": "/fr/", "priority": 1},
@@ -18,21 +15,17 @@ LANGUAGES = [
 LANGUAGE_CODES = [x["code"] for x in LANGUAGES]
 LANGUAGE_LABEL = {x["code"]: x["label"] for x in LANGUAGES}
 
-# ---------------------------------------------------------------------------
-# Countries. The reports name the slug rules and several examples; this list
-# is intentionally editable. Add all 43 target markets here.
-# ---------------------------------------------------------------------------
 STOCK_COUNTRIES = [
-    "Japan", "Germany", "United Kingdom", "United States", "South Korea",
-    "China", "Thailand", "Singapore", "United Arab Emirates", "South Africa",
+    "japan", "germany", "united-kingdom", "united-states", "south-korea",
+    "china", "thailand", "singapore", "united-arab-emirates", "south-africa",
 ]
 
 TARGET_COUNTRIES = [
-    "Zimbabwe", "Kenya", "Tanzania", "Uganda", "Germany", "Japan", "France",
-    "Chile", "Paraguay", "Dominican Republic", "Angola", "Mozambique",
-    "Netherlands", "Suriname", "Poland", "Canada", "Ireland", "United Kingdom",
-    "Saint Martin", "Cote d'Ivoire", "Democratic Republic of the Congo",
-    "Republic of the Congo", "Saint Vincent and the Grenadines",
+    "zimbabwe", "kenya", "tanzania", "uganda", "germany", "japan", "france",
+    "chile", "paraguay", "dominican-republic", "angola", "mozambique",
+    "netherlands", "suriname", "poland", "canada", "ireland", "united-kingdom",
+    "saint-martin", "cote-divoire", "democratic-republic-of-the-congo",
+    "republic-of-the-congo", "saint-vincent-and-the-grenadines",
 ]
 
 VEHICLE_CONDITIONS = ["used", "new"]
@@ -42,52 +35,56 @@ BODY_TYPES = [
     "coupe", "wagon", "convertible",
 ]
 
-# ---------------------------------------------------------------------------
-# Facet model — Report 2, pages 3 and 6.
-# 3 index-control filters + 8 restricted filters = 11 dimensions.
-# The exact names and order must be confirmed against Report 2 page 6.
-# ---------------------------------------------------------------------------
+# Exact order from the user's live URLs
+FACET_ORDER = [
+    "make",
+    "body_type",
+    "steering",
+    "transmission",
+    "drive",
+    "fuel",
+    "color",
+    "model",
+    "year",
+    "engine",
+    "mileage"
+]
+FACET_KEYS = set(FACET_ORDER)
+
 INDEX_CONTROL_FILTERS = ["make", "body_type", "model"]
 RESTRICTED_FILTERS = [
-    "steering", "mileage", "year", "price",
-    "transmission", "fuel", "drive", "color",
+    "steering", "transmission", "drive", "fuel", 
+    "color", "year", "engine", "mileage"
 ]
-
-# Fixed canonical order. Wrong order -> 301.
-FACET_ORDER = INDEX_CONTROL_FILTERS + RESTRICTED_FILTERS
-FACET_KEYS = set(FACET_ORDER)
 
 FACET_LABELS = {
     "make": "Make",
     "body_type": "Body Type",
-    "model": "Model",
     "steering": "Steering",
-    "mileage": "Mileage",
-    "year": "Year",
-    "price": "Price",
     "transmission": "Transmission",
-    "fuel": "Fuel",
     "drive": "Drive",
+    "fuel": "Fuel",
     "color": "Color",
+    "model": "Model",
+    "year": "Year",
+    "engine": "Engine",
+    "mileage": "Mileage",
 }
 
-# Values for UI selects. Keep small; the engine is value-agnostic.
+# Exact strings from your live URLs
 FACET_VALUE_OPTIONS = {
-    "steering": ["right", "left"],
-    "mileage": ["0-50000", "50001-100000", "100001-150000", "150001-plus"],
-    "year": ["2024", "2023", "2022", "2021", "2020", "2019", "2018", "older"],
-    "price": ["0-5000", "5001-10000", "10001-20000", "20001-plus"],
+    "steering": ["right-hand", "left-hand"],
     "transmission": ["automatic", "manual"],
-    "fuel": ["petrol", "diesel", "hybrid", "electric"],
     "drive": ["2wd", "4wd", "awd"],
+    "fuel": ["hybrid-petrol", "petrol", "diesel", "electric"],
     "color": ["white", "black", "silver", "grey", "blue", "red", "other"],
+    "year": ["year-2017-2025", "year-2010-2016"],
+    "engine": ["engine-1300-1500", "engine-1500-2000", "engine-2000-3000"],
+    "mileage": ["mileage-0-10000", "mileage-10000-60000", "mileage-60000-100000"]
 }
 
 STOCK_ID_PATTERN = r"^[a-z0-9]{3,24}$"
 
-# ---------------------------------------------------------------------------
-# Sheet schema
-# ---------------------------------------------------------------------------
 REGISTRY_SHEET = "URL Registry"
 RESERVED_SHEET = "Reserved Slugs"
 
