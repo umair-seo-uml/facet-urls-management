@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import itertools
 import json
+import math
 from typing import Any
 
 import pandas as pd
@@ -167,7 +169,7 @@ def sidebar_status() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tab 1 — URL Builder
+# Tab 1 — URL Builder (Single)
 # ---------------------------------------------------------------------------
 def tab_url_builder() -> None:
     st.header("URL Builder")
@@ -285,7 +287,6 @@ def tab_url_builder() -> None:
             "followed by the stock ID."
         )
 
-    # Persist
     decision = decide(
         filters={"make": make, "body_type": body_type, "model": model},
         route_type="product" if is_product else "model",
@@ -325,15 +326,13 @@ def tab_url_builder() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tab 2 — Facet Decision Engine
+# Tab 2 — Facet Decision Engine (Single)
 # ---------------------------------------------------------------------------
 def tab_facet_engine() -> None:
     st.header("Facet Decision Engine")
     st.caption(
-        "Report 2: 11 facet dimensions, one rule, two exceptions. "
-        "Make is required. Index unless a restricted filter is selected. "
+        "Test a single URL. Make is required. Index unless a restricted filter is selected. "
         "Body Type or Model re-qualifies. Wrong order → 301. "
-        "Empty → no URL. Products bypass facet logic."
     )
 
     route_label = st.radio(
@@ -377,10 +376,6 @@ def tab_facet_engine() -> None:
         model = col8.text_input("Model (optional)", placeholder="Aqua")
 
         st.markdown("##### Restricted filters")
-        st.caption(
-            "These 8 filters normally push a URL to noindex, follow unless "
-            "Body Type or Model re-qualifies it."
-        )
         filters: dict[str, Any] = {"make": make, "body_type": body_type, "model": model}
         filter_cols = st.columns(4)
         restricted_keys = [k for k in FACET_ORDER if k not in {"make", "body_type", "model"}]
@@ -400,8 +395,6 @@ def tab_facet_engine() -> None:
         simulate_empty = qa2.checkbox("Simulate empty combination", value=False)
         quality_pass = qa3.checkbox("Quality approval (second stage)", value=False)
 
-        created_by = st.text_input("Created by", value="internal", key="facet_created_by")
-        notes = st.text_area("Notes", height=70, key="facet_notes")
         submitted = st.form_submit_button("Evaluate", type="primary")
 
     if not submitted:
@@ -410,17 +403,14 @@ def tab_facet_engine() -> None:
     if target_country == "":
         target_country = None
 
-    # Empty combination: no filters selected at all.
     selected = {k: v for k, v in filters.items() if v not in (None, "")}
     is_empty = simulate_empty or (route_type == "facet" and not selected)
 
-    # Order check. The structured UI is canonical; the simulator flips one pair.
     supplied_order = ordered_facet_keys(filters)
     if simulate_wrong_order and len(supplied_order) >= 2:
         supplied_order = list(reversed(supplied_order))
     order_valid = order_is_valid(filters, supplied_order)
 
-    # Build the canonical URL for reference.
     canonical_url = ""
     if route_type == "facet" and not is_empty:
         try:
@@ -437,23 +427,6 @@ def tab_facet_engine() -> None:
             )
         except URLBuildError:
             canonical_url = ""
-    elif route_type == "product":
-        try:
-            canonical_url = build_product_url(
-                language=language,
-                stock_country=stock_country,
-                condition=condition,
-                vehicle_type=vehicle_type,
-                make=make,
-                body_type=body_type or "",
-                target_country=target_country,
-                product_name=model or "product",
-                stock_id="00000000",
-            )
-        except URLBuildError:
-            canonical_url = ""
-    elif route_type == "country":
-        canonical_url = f"https://www.universalmotorsltd.com/{language if language != 'en' else ''}/{(target_country or 'target-country').lower()}/".replace("//", "/")
 
     decision = decide(
         filters=filters,
@@ -465,16 +438,8 @@ def tab_facet_engine() -> None:
     )
 
     show_decision(decision)
-
     if canonical_url:
-        st.markdown("#### Canonical URL")
         st.code(canonical_url, language="text")
-
-    st.markdown("#### Selected filter order")
-    st.code(" → ".join(decision.canonical_order) or "—", language="text")
-    st.caption(
-        "Canonical order is fixed: " + " → ".join(FACET_ORDER)
-    )
 
     parts = {
         "language": language,
@@ -494,36 +459,176 @@ def tab_facet_engine() -> None:
         decision=decision,
         canonical_url=canonical_url,
         quality_pass=quality_pass,
-        created_by=created_by,
-        notes=notes,
+        created_by="internal",
+        notes="",
     )
 
     if st.button("Save decision to registry", key="save_facet"):
         try:
             sheets.add_record(record)
-            st.success(f"Saved record `{record['id']}`.")
+            st.success(f"Saved record.")
         except Exception as exc:
             st.error(f"Could not save: {exc}")
 
-    # URL inspector
-    with st.expander("Inspect an existing URL"):
-        pasted = st.text_input("Paste a Universal Motors URL", key="inspector_url")
-        if pasted:
-            try:
-                parsed = parse_url(pasted)
-                st.json(parsed)
-                inspected = decide(
-                    filters=parsed["filters"],
-                    route_type=parsed["route_type"],
-                    order_valid=parsed["order_valid"],
-                )
-                show_decision(inspected)
-            except URLBuildError as exc:
-                st.error(str(exc))
+# ---------------------------------------------------------------------------
+# Tab 3 — BULK Generator (New)
+# ---------------------------------------------------------------------------
+def tab_bulk_generator() -> None:
+    st.header("Bulk Combination Generator")
+    st.caption(
+        "Generate every possible combination of restricted filters for a specific Make, Body Type, and Model. "
+        "The system will calculate the Index/Noindex status for all URLs and push them directly to Google Sheets."
+    )
 
+    with st.form("bulk_form"):
+        col1, col2, col3 = st.columns(3)
+        language_label = col1.selectbox("Language", options=list(LANGUAGE_OPTIONS.keys()), key="bulk_lang")
+        language = LANGUAGE_OPTIONS[language_label]
+        
+        target_country = col2.selectbox(
+            "Target country (optional)",
+            options=[""] + TARGET_COUNTRIES,
+            format_func=lambda x: x or "— none —",
+            key="bulk_target"
+        )
+        stock_country = col3.selectbox("Stock country", STOCK_COUNTRIES, key="bulk_stock")
+
+        col4, col5, col6 = st.columns(3)
+        condition = col4.selectbox("Condition", VEHICLE_CONDITIONS, key="bulk_cond")
+        vehicle_type = col5.selectbox("Vehicle type", VEHICLE_TYPES, key="bulk_type")
+        make = col6.text_input("Make *", placeholder="Toyota", key="bulk_make")
+
+        col7, col8 = st.columns(2)
+        body_type = col7.selectbox("Body type", [""] + BODY_TYPES, format_func=lambda x: x or "— none —", key="bulk_body")
+        model = col8.text_input("Model (optional)", placeholder="Aqua", key="bulk_model")
+
+        st.markdown("### Select Restricted Filters to Combine")
+        st.caption("Select the values you want to test. Every selected value will multiply the number of URLs.")
+        
+        restricted_filters = {}
+        filter_cols = st.columns(4)
+        restricted_keys = [k for k in FACET_ORDER if k not in {"make", "body_type", "model"}]
+        
+        for index, key in enumerate(restricted_keys):
+            options = FACET_VALUE_OPTIONS.get(key, [])
+            selected_vals = filter_cols[index % 4].multiselect(
+                FACET_LABELS[key],
+                options=options,
+                key=f"bulk_filter_{key}"
+            )
+            restricted_filters[key] = selected_vals
+
+        submitted = st.form_submit_button("Generate & Evaluate Combinations", type="primary")
+
+    if not submitted:
+        return
+
+    if not make:
+        st.error("Make is required to generate combinations.")
+        return
+
+    # Calculate Cartesian Product
+    active_filters = {k: v for k, v in restricted_filters.items() if v}
+    
+    if not active_filters:
+        st.warning("Please select at least one value for a restricted filter (e.g., Steering) to generate combinations.")
+        return
+
+    # Get keys and values for itertools.product
+    filter_keys = list(active_filters.keys())
+    value_lists = list(active_filters.values())
+    
+    combinations = list(itertools.product(*value_lists))
+    total_combos = len(combinations)
+
+    if total_combos > 5000:
+        st.error(f"You are about to generate {total_combos:,} URLs. Google Sheets API may timeout. Please select fewer filter values.")
+        return
+
+    st.info(f"Generating {total_combos:,} unique URL combinations...")
+
+    records_to_save = []
+    
+    # Progress bar
+    progress_bar = st.progress(0)
+    
+    for i, combo in enumerate(combinations):
+        # Reconstruct filter dictionary for this combination
+        current_filters = {"make": make, "body_type": body_type, "model": model}
+        for k, v in zip(filter_keys, combo):
+            current_filters[k] = v
+            
+        try:
+            canonical_url = build_facet_url(
+                language=language,
+                stock_country=stock_country,
+                condition=condition,
+                vehicle_type=vehicle_type,
+                make=make,
+                body_type=body_type or "",
+                target_country=target_country if target_country != "" else None,
+                model=model or None,
+                filters=current_filters,
+            )
+            
+            decision = decide(
+                filters=current_filters,
+                route_type="facet",
+                order_valid=True,
+                url_valid=True,
+                quality_pass=False,
+                is_empty_combination=False,
+            )
+            
+            parts = {
+                "language": language,
+                "target_country": target_country if target_country != "" else None,
+                "stock_country": stock_country,
+                "condition": condition,
+                "vehicle_type": vehicle_type,
+                "make": make,
+                "body_type": body_type,
+                "model": model,
+                "filters": current_filters,
+            }
+            
+            record = record_from_decision(
+                mode="bulk_generator",
+                route_type="facet",
+                parts=parts,
+                decision=decision,
+                canonical_url=canonical_url,
+                quality_pass=False,
+                created_by="bulk_system",
+                notes="",
+            )
+            records_to_save.append(record)
+        except Exception as e:
+            pass # Skip if URL build fails for some reason
+
+        progress_bar.progress((i + 1) / total_combos)
+
+    st.success(f"Successfully evaluated {len(records_to_save):,} URLs!")
+    
+    # Show Preview
+    df_preview = pd.DataFrame(records_to_save)
+    st.dataframe(
+        df_preview[["canonical_url", "decision", "index_status", "technical_pass", "sitemap_eligible"]],
+        use_container_width=True,
+        hide_index=True
+    )
+    
+    # Save to Google Sheet
+    if st.button(f"Push all {len(records_to_save):,} URLs to Google Sheet", type="primary"):
+        with st.spinner("Pushing to Google Sheets..."):
+            try:
+                count = sheets.add_records_bulk(records_to_save)
+                st.success(f"Successfully pushed {count:,} records to the Google Sheet!")
+            except Exception as e:
+                st.error(f"Error saving to sheet: {e}")
 
 # ---------------------------------------------------------------------------
-# Tab 3 — Registry & Quality Approval
+# Tab 4 — Registry & Quality Approval
 # ---------------------------------------------------------------------------
 def tab_registry() -> None:
     st.header("URL Registry & Quality Approval")
@@ -610,9 +715,8 @@ def tab_registry() -> None:
         mime="text/csv",
     )
 
-
 # ---------------------------------------------------------------------------
-# Tab 4 — Reserved Slugs
+# Tab 5 — Reserved Slugs
 # ---------------------------------------------------------------------------
 def tab_reserved() -> None:
     st.header("Reserved Slugs")
@@ -631,28 +735,8 @@ def tab_reserved() -> None:
     else:
         st.info("No reserved slugs saved yet. Defaults are enforced in code.")
 
-    st.markdown("#### Add a reserved slug")
-    with st.form("reserved_form"):
-        slug = st.text_input("Slug", placeholder="congo")
-        slug_type = st.selectbox(
-            "Type", ["forbidden", "system", "country", "stock-country", "other"]
-        )
-        notes = st.text_input("Notes", placeholder="Why is this slug reserved?")
-        created_by = st.text_input("Created by", value="internal")
-        submitted = st.form_submit_button("Add reserved slug")
-    if submitted:
-        if not slug.strip():
-            st.error("Slug is required.")
-        else:
-            sheets.add_reserved_slug(
-                slug.strip().lower(), slug_type, notes, created_by
-            )
-            st.success(f"Reserved `{slug}`.")
-            st.rerun()
-
-
 # ---------------------------------------------------------------------------
-# Tab 5 — Rulebook
+# Tab 6 — Rulebook
 # ---------------------------------------------------------------------------
 def tab_rulebook() -> None:
     st.header("Rulebook")
@@ -663,9 +747,6 @@ def tab_rulebook() -> None:
 - English at the root; seven language folders: `/fr/`, `/es/`, `/pt/`, `/sw/`, `/de/`, `/nl/`, `/pl/`.
 - Stock ladder: **stock country → condition → type → make → body type → model**.
 - Product page replaces the model folder with **product name + stock ID**.
-- Target country sits before the stock country: `/fr/zimbabwe/japan-stock/...`.
-- Stock-country slugs end in `-stock`; target-country slugs do not.
-- All lowercase; spaces become hyphens; one trailing-slash style.
 
 ### Facet rule (Report 2)
 - **11 dimensions**: 3 index-control (Make, Body Type, Model) + 8 restricted.
@@ -677,12 +758,6 @@ def tab_rulebook() -> None:
 - **Noindex, follow** — not robots.txt. Noindex pages stay crawlable.
 - **Product detail pages bypass facet logic.**
 - **Two-stage approval:** technical pass + quality approval before a URL enters the sitemap.
-
-### What the app does not do yet
-- It does not call the Google Search Console API.
-- It does not diff sitemaps.
-- It does not generate hreflang blocks (next module).
-- It does not replace the developer rule engine; it is the QA and audit layer.
         """
     )
 
@@ -693,15 +768,12 @@ def tab_rulebook() -> None:
 def main() -> None:
     sidebar_status()
     st.title("Universal Motors — URL & Facet Control")
-    st.caption(
-        "Internal QA and audit tool for the International SEO, GEO & URL Strategy "
-        "and the Index, Crawl Management & Facet URL Control reports."
-    )
-
-    tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             "URL Builder",
             "Facet Decision Engine",
+            "Bulk Generator 🚀",
             "Registry & Approval",
             "Reserved Slugs",
             "Rulebook",
@@ -712,10 +784,12 @@ def main() -> None:
     with tab2:
         tab_facet_engine()
     with tab3:
-        tab_registry()
+        tab_bulk_generator()
     with tab4:
-        tab_reserved()
+        tab_registry()
     with tab5:
+        tab_reserved()
+    with tab6:
         tab_rulebook()
 
 
