@@ -305,3 +305,21 @@ def reserved_slug_values() -> set[str]:
         for row in _demo_reserved():
             values.add(str(row["slug"]).strip().lower())
     return values
+def add_records_bulk(records: list[dict[str, Any]]) -> int:
+    """Add multiple records at once for bulk generation."""
+    if not records:
+        return 0
+    
+    if not secrets_available():
+        demo = _demo_registry()
+        demo.extend(records)
+        return len(records)
+
+    ws = registry_worksheet()
+    if ws is None:
+        raise RuntimeError("Google Sheets connection is not available.")
+    
+    rows = [_record_row(rec) for rec in records]
+    ws.append_rows(rows, value_input_option="USER_ENTERED")
+    load_records.clear()
+    return len(records)
