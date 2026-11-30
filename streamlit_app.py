@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import itertools
 import json
 from typing import Any
@@ -48,7 +49,7 @@ if "APP_PASSWORD" in st.secrets:
 LANGUAGE_OPTIONS = {f'{x["code"]} — {x["label"]}': x["code"] for x in LANGUAGES}
 DECISION_LABEL = {
     INDEX: "INDEX", NOINDEX_FOLLOW: "NOINDEX, FOLLOW", REDIRECT_301: "301 REDIRECT",
-    INVALID: "INVALID / NO URL", "PRODUCT_BYPASS": "PRODUCT BYPASS", "COUNTRY_LANDING": "COUNTRY LANDING",
+    INVALID: "INVALID", "PRODUCT_BYPASS": "PRODUCT BYPASS", "COUNTRY_LANDING": "COUNTRY LANDING",
 }
 
 def show_decision(decision: Decision) -> None:
@@ -121,12 +122,9 @@ def tab_url_builder() -> None:
 
     st.code(canonical, language="text")
 
-# ---------------------------------------------------------------------------
-# BULK GENERATOR: Power Set Logic
-# ---------------------------------------------------------------------------
 def tab_bulk_generator() -> None:
     st.header("Bulk Combination Generator")
-    st.caption("Generate thousands of URL variations. The system builds every possible combination (Power Set) in the exact declared order. Empty dimensions are automatically omitted.")
+    st.caption("Generate thousands of URL variations. The system builds every possible combination in the exact declared order. Empty dimensions are automatically omitted.")
 
     with st.form("bulk_form"):
         col1, col2, col3 = st.columns(3)
@@ -140,8 +138,6 @@ def tab_bulk_generator() -> None:
         vehicle_type = col5.selectbox("Vehicle type", VEHICLE_TYPES, key="bulk_type")
         
         st.markdown("### Base Values (Required)")
-        st.caption("Select 1 or more values. Every optional filter below will be mixed with these.")
-        
         makes = st.multiselect("Makes *", ["toyota", "honda", "nissan", "mazda"], default=["toyota"], key="bulk_makes", accept_new_options=True)
         body_types = st.multiselect("Body Types", ["hatchback", "sedan", "suv"], default=["hatchback"], key="bulk_body", accept_new_options=True)
         models = st.multiselect("Models", ["aqua", "fit", "note"], default=["aqua"], key="bulk_models", accept_new_options=True)
@@ -177,19 +173,9 @@ def tab_bulk_generator() -> None:
     dims_engine = with_none(restricted_filters.get("engine", []))
     dims_mileage = with_none(restricted_filters.get("mileage", []))
 
-    # Order must strictly match FACET_ORDER
     dimensions = [
-        dims_make,      # make
-        dims_body,      # body_type
-        dims_steering,  # steering
-        dims_trans,     # transmission
-        dims_drive,     # drive
-        dims_fuel,      # fuel
-        dims_color,     # color
-        dims_model,     # model
-        dims_year,      # year
-        dims_engine,    # engine
-        dims_mileage    # mileage
+        dims_make, dims_body, dims_steering, dims_trans, dims_drive, 
+        dims_fuel, dims_color, dims_model, dims_year, dims_engine, dims_mileage
     ]
     
     combinations = list(itertools.product(*dimensions))
@@ -234,20 +220,55 @@ def tab_bulk_generator() -> None:
 
         if i % max(1, total_combos // 100) == 0:
             progress_bar.progress((i + 1) / total_combos)
+            
+    progress_bar.empty()
 
     st.success(f"Successfully evaluated {len(records_to_save):,} URLs!")
     
-    st.markdown("#### Preview (First 100 variations)")
-    df_preview = pd.DataFrame(records_to_save[:100])
-    st.dataframe(df_preview[["canonical_url", "decision", "index_status", "technical_pass"]], use_container_width=True, hide_index=True)
+    # Prepare clean DataFrame for UI and Downloads
+    df = pd.DataFrame(records_to_save)
     
+    # 1. URL  2. Status (Index/Noindex)  3. Filters
+    df_output = pd.DataFrame({
+        "URL": df["canonical_url"],
+        "Status": df["decision"].replace({"INDEX": "INDEX", "NOINDEX_FOLLOW": "NOINDEX, FOLLOW"}),
+        "Filters Applied": df["facet_filters"]
+    })
+
+    st.markdown("#### All Generated Variations")
+    st.dataframe(df_output, use_container_width=True, hide_index=True)
+
+    st.markdown("### Download Options")
+    col1, col2 = st.columns(2)
+    
+    # CSV Download
+    csv = df_output.to_csv(index=False).encode('utf-8')
+    col1.download_button(
+        label="📥 Download CSV",
+        data=csv,
+        file_name='universal_motors_bulk_urls.csv',
+        mime='text/csv',
+    )
+    
+    # Excel Download
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+        df_output.to_excel(writer, index=False, sheet_name='URLs')
+    col2.download_button(
+        label="📥 Download Excel (XLSX)",
+        data=buffer.getvalue(),
+        file_name='universal_motors_bulk_urls.xlsx',
+        mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+
+    st.markdown("---")
     if st.button(f"Push all {len(records_to_save):,} URLs to Google Sheet", type="primary"):
-        with st.spinner("Pushing to Google Sheets (chunking active)..."):
+        with st.spinner("Pushing to Google Sheets (this may take a few minutes)..."):
             try:
                 count = sheets.add_records_bulk(records_to_save)
-                st.success(f"Successfully pushed {count:,} records!")
+                st.success(f"Successfully pushed {count:,} records to Google Sheet!")
             except Exception as e:
-                st.error(f"Error: {e}")
+                st.error(f"Error saving to sheet: {e}")
 
 def tab_registry() -> None:
     st.header("URL Registry")
