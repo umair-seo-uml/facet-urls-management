@@ -31,7 +31,7 @@ from core.facet_engine import (
     decide,
     order_is_valid,
 )
-from core.vehicle_catalog import MAKES, MODEL_MAP, models_for_make
+from core.vehicle_catalog import MAKES, MODEL_MAP, REVIEW_MODELS, models_for_make
 from core.url_builder import (
     URLBuildError,
     build_facet_url,
@@ -99,6 +99,9 @@ def sidebar_status() -> None:
 
 def tab_url_builder() -> None:
     st.header("URL Builder")
+    with st.expander(f"Model catalogue review queue ({len(REVIEW_MODELS)} ambiguous / generic labels)"):
+        st.caption("These source labels are retained but not assigned to a make because their make cannot be determined reliably from the name alone.")
+        st.write(REVIEW_MODELS)
     col1, col2 = st.columns(2)
     make = col1.selectbox("Make", options=MAKES, key="single_make")
     model_options_for_make = models_for_make(make)
