@@ -31,7 +31,7 @@ from core.facet_engine import (
     decide,
     order_is_valid,
 )
-from core.url_builder import (
+from core.vehicle_catalog import MAKES, MODEL_MAP, models_for_make\nfrom core.url_builder import (
     URLBuildError,
     build_facet_url,
     build_ladder_url,
@@ -98,6 +98,11 @@ def sidebar_status() -> None:
 
 def tab_url_builder() -> None:
     st.header("URL Builder")
+    col1, col2 = st.columns(2)
+    make = col1.selectbox("Make", options=MAKES, key="single_make")
+    model_options_for_make = models_for_make(make)
+    model = col2.selectbox("Model (optional)", options=[""] + model_options_for_make,
+                           format_func=lambda value: value or "— no model —", key=f"single_model_{make}")
     with st.form("url_builder_form"):
         col1, col2, col3 = st.columns(3)
         language_label = col1.selectbox("Language", options=list(LANGUAGE_OPTIONS.keys()), index=0)
@@ -107,25 +112,32 @@ def tab_url_builder() -> None:
         col4, col5, col6 = st.columns(3)
         condition = col4.selectbox("Condition", VEHICLE_CONDITIONS)
         vehicle_type = col5.selectbox("Vehicle type", VEHICLE_TYPES)
-        make = col6.text_input("Make", placeholder="toyota")
-        col7, col8, col9 = st.columns(3)
-        body_type = col7.selectbox("Body type", [""] + BODY_TYPES, format_func=lambda x: x or "— none —")
-        model = col8.text_input("Model (optional)", placeholder="aqua")
+        body_type = col6.selectbox("Body type", [""] + BODY_TYPES, format_func=lambda x: x or "— none —")
         submitted = st.form_submit_button("Build URL", type="primary")
 
     if not submitted: return
-
     try:
-        canonical = build_model_url(language=language, stock_country=stock_country, condition=condition, vehicle_type=vehicle_type, make=make, body_type=body_type, target_country=target_country if target_country else None, model=model or None)
+        canonical = build_model_url(language=language, stock_country=stock_country, condition=condition,
+            vehicle_type=vehicle_type, make=make, body_type=body_type,
+            target_country=target_country if target_country else None, model=model or None)
     except URLBuildError as exc:
         st.error(str(exc)); return
-
     st.code(canonical, language="text")
 
 def tab_bulk_generator() -> None:
     st.header("Bulk Combination Generator")
     st.caption("Generate thousands of URL variations. The system builds every possible combination in the exact declared order. Empty dimensions are automatically omitted.")
 
+    st.markdown("### Base Values (Required)")
+    makes = st.multiselect("Makes *", options=MAKES, default=["Toyota"], key="bulk_makes")
+    selected_models_by_make = {}
+    if makes:
+        model_columns = st.columns(min(3, len(makes)))
+        for index, selected_make in enumerate(makes):
+            available = models_for_make(selected_make)
+            selected_models_by_make[selected_make] = model_columns[index % len(model_columns)].multiselect(
+                f"{selected_make} models", options=available, key=f"bulk_models_{selected_make}"
+            )
     with st.form("bulk_form"):
         col1, col2, col3 = st.columns(3)
         language_label = col1.selectbox("Language", options=list(LANGUAGE_OPTIONS.keys()), key="bulk_lang")
@@ -137,10 +149,7 @@ def tab_bulk_generator() -> None:
         condition = col4.selectbox("Condition", VEHICLE_CONDITIONS, key="bulk_cond")
         vehicle_type = col5.selectbox("Vehicle type", VEHICLE_TYPES, key="bulk_type")
         
-        st.markdown("### Base Values (Required)")
-        makes = st.multiselect("Makes *", ["toyota", "honda", "nissan", "mazda"], default=["toyota"], key="bulk_makes", accept_new_options=True)
         body_types = st.multiselect("Body Types", ["hatchback", "sedan", "suv"], default=["hatchback"], key="bulk_body", accept_new_options=True)
-        models = st.multiselect("Models", ["aqua", "fit", "note"], default=["aqua"], key="bulk_models", accept_new_options=True)
 
         st.markdown("### Restricted Filters (Optional)")
         st.caption("The system will toggle these ON and OFF for every possible URL combination.")
@@ -161,9 +170,10 @@ def tab_bulk_generator() -> None:
     # Power set logic: append "" (empty string) to every optional dimension to simulate skipping it
     def with_none(lst): return [""] + lst
         
-    dims_make = makes
+    make_model_pairs = [(make_name, "") for make_name in makes]
+    make_model_pairs += [(make_name, model_name) for make_name in makes
+                         for model_name in selected_models_by_make.get(make_name, [])]
     dims_body = with_none(body_types)
-    dims_model = with_none(models)
     dims_steering = with_none(restricted_filters.get("steering", []))
     dims_trans = with_none(restricted_filters.get("transmission", []))
     dims_drive = with_none(restricted_filters.get("drive", []))
@@ -174,8 +184,8 @@ def tab_bulk_generator() -> None:
     dims_mileage = with_none(restricted_filters.get("mileage", []))
 
     dimensions = [
-        dims_make, dims_body, dims_steering, dims_trans, dims_drive, 
-        dims_fuel, dims_color, dims_model, dims_year, dims_engine, dims_mileage
+        make_model_pairs, dims_body, dims_steering, dims_trans, dims_drive,
+        dims_fuel, dims_color, dims_year, dims_engine, dims_mileage
     ]
     
     combinations = list(itertools.product(*dimensions))
@@ -191,11 +201,12 @@ def tab_bulk_generator() -> None:
     progress_bar = st.progress(0)
     
     for i, combo in enumerate(combinations):
+        selected_make, selected_model = combo[0]
         current_filters = {
-            "make": combo[0], "body_type": combo[1], "steering": combo[2], 
-            "transmission": combo[3], "drive": combo[4], "fuel": combo[5], 
-            "color": combo[6], "model": combo[7], "year": combo[8], 
-            "engine": combo[9], "mileage": combo[10]
+            "make": selected_make, "body_type": combo[1], "steering": combo[2],
+            "transmission": combo[3], "drive": combo[4], "fuel": combo[5],
+            "color": combo[6], "model": selected_model, "year": combo[7],
+            "engine": combo[8], "mileage": combo[9]
         }
         
         try:
