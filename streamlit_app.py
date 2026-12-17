@@ -31,7 +31,8 @@ from core.facet_engine import (
     decide,
     order_is_valid,
 )
-from core.vehicle_catalog import MAKES, MODEL_MAP, models_for_make\nfrom core.url_builder import (
+from core.vehicle_catalog import MAKES, MODEL_MAP, models_for_make
+from core.url_builder import (
     URLBuildError,
     build_facet_url,
     build_ladder_url,
