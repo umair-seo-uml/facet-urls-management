@@ -171,3 +171,24 @@ def test_facet_url_in_canonical_order():
         filters={"make": "Toyota", "body_type": "hatchback", "steering": "right"},
     )
     assert url.endswith("/hatchback/steering-right/")
+
+
+def test_vehicle_catalogue_has_all_declared_makes():
+    from core.vehicle_catalog import MAKES, MODEL_MAP
+    assert len(MAKES) == 56
+    assert set(MAKES) == set(MODEL_MAP)
+
+
+def test_vehicle_catalogue_models_are_unique_per_make():
+    from core.vehicle_catalog import MAKES, models_for_make
+    for make in MAKES:
+        models = models_for_make(make)
+        assert len(models) == len(set(models))
+
+
+def test_vehicle_catalogue_keeps_make_model_association():
+    from core.vehicle_catalog import models_for_make
+    assert "Civic" in models_for_make("Honda")
+    assert "Harrier" in models_for_make("Toyota")
+    assert "Civic" not in models_for_make("Toyota")
+    assert "Harrier" not in models_for_make("Honda")
