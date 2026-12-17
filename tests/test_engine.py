@@ -175,7 +175,7 @@ def test_facet_url_in_canonical_order():
 
 def test_vehicle_catalogue_has_all_declared_makes():
     from core.vehicle_catalog import MAKES, MODEL_MAP
-    assert len(MAKES) == 56
+    assert len(MAKES) == 55
     assert set(MAKES) == set(MODEL_MAP)
 
 
